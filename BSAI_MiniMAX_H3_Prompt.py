@@ -54,6 +54,11 @@ try:
 except Exception:
     Gemma4ChatHandler = None
 
+try:
+    from llama_cpp.llama_chat_format import MTMDChatHandler
+except Exception:
+    MTMDChatHandler = None
+
 
 # ============================================================
 # 辅助函数
@@ -1127,6 +1132,81 @@ def _bsai_enforce_style_output(text, director_style, cinematography_style,
 # Model Storage & Management
 # ============================================================
 
+# 其他专属引擎 / 插件占用的 models/LLM 一级子目录（小写目录名 -> 归属说明）。
+# 本地 llama.cpp 后端若误选这些目录下的模型，运行时给出明确的"切到对应引擎"提示，
+# 避免落到 C++ 层抛出含义不清的 "Failed to load model from file"。
+_BSAI_ENGINE_OWNED_DIRS = {
+    "deepseek": "BSAI DeepSeek HTTP 引擎（请用 DeepSeek 专用加载节点/后端）",
+    "flint": "BSAI Flint HTTP 引擎（请用 Flint 专用加载节点/后端）",
+    "nemotron": "BSAI Nemotron HTTP 引擎",
+    "ninfer": "BSAI NInfer 引擎（.ninfer 模型）",
+    "qwen3.8-flash-next": "BSAI Strata HTTP 引擎",
+    "florence-2-base": "Florence-2 视觉模型（其他插件）",
+    "florence-2-base-promptgen-v2.0": "Florence-2 视觉模型（其他插件）",
+    "qwen3-4b-npu-ir": "Qwen3-4B NPU 模型（其他插件）",
+    "qwen3-4b-npu-sym-ir": "Qwen3-4B NPU 模型（其他插件）",
+    "qwen3-4b-ov": "Qwen3-4B OV 模型（其他插件）",
+}
+
+
+def _bsai_engine_owner_of(rel_path):
+    """返回该相对路径所属的专属引擎/插件说明；本地 llama.cpp 可加载的文件返回 None。"""
+    top = str(rel_path or "").replace("\\", "/").split("/", 1)[0].lower()
+    return _BSAI_ENGINE_OWNED_DIRS.get(top)
+
+
+def _bsai_build_vl_handler(handler_cls, family, mmproj_path, think, use_gpu, image_kwargs):
+    """按家族参数构造 VL 视觉 handler；构造参数随 llama-cpp-python 版本不同，
+    分三级降级尝试（专用参数 → 去 thinking/推理开关 → 最小 MTMD 参数）。全部失败返回 None。"""
+    if handler_cls is None:
+        return None
+    base_kwargs = {"clip_model_path": mmproj_path, "verbose": False, "use_gpu": use_gpu}
+
+    family_kwargs = {}
+    if family in ("Qwen3.5-VL", "Qwen3.6-VL", "Qwen3.8-VL", "Gemma4"):
+        family_kwargs["enable_thinking"] = think
+    elif family == "Qwen3-VL":
+        family_kwargs["force_reasoning"] = think
+
+    # 第一级：家族参数 + 图像 token 约束（新版专用 handler）
+    try:
+        return handler_cls(**base_kwargs, **family_kwargs, **image_kwargs)
+    except Exception:
+        pass
+    # 第二级：去掉家族专属开关，保留图像 token 约束
+    try:
+        return handler_cls(**base_kwargs, **image_kwargs)
+    except Exception:
+        pass
+    # 第三级：最小参数（MTMDChatHandler 等通用 handler 仅接受 clip/verbose/use_gpu）
+    try:
+        return handler_cls(**base_kwargs)
+    except Exception:
+        return None
+
+
+def _bsai_resolve_chat_handler(family, mmproj_path, think, use_gpu, image_kwargs):
+    """专用 VL handler 优先；当前 llama-cpp-python 缺专用 handler 时，降级到通用
+    MTMDChatHandler（mtmd 投影器通用方案）；再不行返回 None，由上层退纯文本模式。
+    与 BSAI-Qwen-Prompt-Enhancer 的降级链保持一致。"""
+    preferred = None
+    if family in ("Qwen3.5-VL", "Qwen3.6-VL", "Qwen3.8-VL"):
+        preferred = Qwen35ChatHandler
+    elif family == "Qwen3-VL":
+        preferred = Qwen3VLChatHandler
+    elif family == "Gemma4":
+        preferred = Gemma4ChatHandler
+
+    handler = _bsai_build_vl_handler(preferred, family, mmproj_path, think, use_gpu, image_kwargs)
+    if handler is not None:
+        return handler
+
+    if preferred is not None:
+        print(f"[BSAI H3 ModelLoader] 当前 llama-cpp-python 不含 {family} 的专用视觉 handler，"
+              "已自动改用通用 MTMDChatHandler；若初始化仍失败将退纯文本模式。")
+    return _bsai_build_vl_handler(MTMDChatHandler, family, mmproj_path, think, use_gpu, image_kwargs)
+
+
 class _BSAI_QwenStorage:
     model = None
     settings = None  # Retained after unload() for auto-reload
@@ -1212,61 +1292,15 @@ class _BSAI_QwenStorage:
         if not mmproj_use_gpu:
             print("[BSAI H3 ModelLoader] mmproj/CLIP 模型将在 CPU 上加载（显存不足）")
         if mmproj_path:
-            if family in ("Qwen3.5-VL", "Qwen3.6-VL", "Qwen3.8-VL"):
-                if Qwen35ChatHandler is None:
-                    raise RuntimeError(
-                        "This llama-cpp-python build does not support Qwen35ChatHandler. Please upgrade llama-cpp-python."
-                    )
-                try:
-                    chat_handler = Qwen35ChatHandler(
-                        clip_model_path=mmproj_path,
-                        enable_thinking=think,
-                        verbose=False,
-                        use_gpu=mmproj_use_gpu,
-                        **qwen_vl_image_token_kwargs,
-                    )
-                except Exception:
-                    chat_handler = Qwen35ChatHandler(
-                        clip_model_path=mmproj_path,
-                        verbose=False,
-                        use_gpu=mmproj_use_gpu,
-                        **qwen_vl_image_token_kwargs,
-                    )
-            elif family == "Qwen3-VL":
-                if Qwen3VLChatHandler is None:
-                    raise RuntimeError(
-                        "This llama-cpp-python build does not support Qwen3VLChatHandler. Please upgrade llama-cpp-python."
-                    )
-                try:
-                    chat_handler = Qwen3VLChatHandler(
-                        clip_model_path=mmproj_path,
-                        force_reasoning=think,
-                        verbose=False,
-                        use_gpu=mmproj_use_gpu,
-                        **qwen_vl_image_token_kwargs,
-                    )
-                except Exception:
-                    chat_handler = Qwen3VLChatHandler(
-                        clip_model_path=mmproj_path,
-                        verbose=False,
-                        use_gpu=mmproj_use_gpu,
-                        **qwen_vl_image_token_kwargs,
-                    )
-            elif family == "Gemma4":
-                if Gemma4ChatHandler is None:
-                    raise RuntimeError(
-                        "This llama-cpp-python build does not support Gemma4ChatHandler. Please upgrade llama-cpp-python to 0.3.36+."
-                    )
-                try:
-                    chat_handler = Gemma4ChatHandler(
-                        clip_model_path=mmproj_path, enable_thinking=think,
-                        verbose=False, use_gpu=mmproj_use_gpu,
-                    )
-                except Exception:
-                    chat_handler = Gemma4ChatHandler(
-                        clip_model_path=mmproj_path, verbose=False,
-                        use_gpu=mmproj_use_gpu,
-                    )
+            chat_handler = _bsai_resolve_chat_handler(
+                family, mmproj_path, think, mmproj_use_gpu, qwen_vl_image_token_kwargs
+            )
+            if chat_handler is None:
+                # 专用 handler 与通用 MTMD handler 都不可用/初始化失败 → 放弃 mmproj，
+                # 退纯文本安全模式（媒体口在提示词节点侧按文字摘要处理），不再硬报错中断整图。
+                print("[BSAI H3 ModelLoader] 视觉 handler 不可用，mmproj 不加载，降级为纯文本模式；"
+                      "如需多模态请升级 llama-cpp-python 到支持 Qwen35/Qwen3VL/Gemma4 handler 的版本。")
+                mmproj_path = None
 
         llama_kwargs = {
             "model_path": model_path,
@@ -1440,6 +1474,23 @@ class BSAI_H3_ModelLoader:
 
         if model_file.startswith("(Place models"):
             raise RuntimeError("No model files found. Place models in ComfyUI/models/LLM/ and restart.")
+
+        # 排他性校验：本地 llama.cpp 后端不允许加载其他专属引擎目录下的模型，
+        # 否则 C++ 层只会抛出含义不清的 "Failed to load model from file"。
+        owner = _bsai_engine_owner_of(model_file)
+        if owner:
+            raise RuntimeError(
+                f"模型 '{model_file}' 属于 {owner}，不能由本地 llama.cpp 后端加载。\n"
+                "请在 backend 中切换到对应的引擎后端，或改用该引擎的专用加载节点；"
+                "本地 GGUF 模型请放在 models/LLM/ 根目录或通用本地子目录下。"
+            )
+        if mmproj not in ("None", "无", ""):
+            mp_owner = _bsai_engine_owner_of(mmproj)
+            if mp_owner:
+                raise RuntimeError(
+                    f"mmproj '{mmproj}' 属于 {mp_owner}，与本地 llama.cpp 后端不匹配。\n"
+                    "请选择与本地主模型配套的 mmproj，或把 backend 切到对应引擎后端。"
+                )
 
         if model_family in ("Qwen3-VL", "Qwen3.5-VL", "Qwen3.6-VL", "Qwen3.8-VL", "Gemma4"):
             if mmproj == "None":
