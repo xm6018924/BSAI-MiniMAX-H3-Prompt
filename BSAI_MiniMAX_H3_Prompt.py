@@ -50,6 +50,11 @@ except Exception:
     Qwen35ChatHandler = None
 
 try:
+    from llama_cpp.llama_chat_format import Qwen4ChatHandler
+except Exception:
+    Qwen4ChatHandler = None
+
+try:
     from llama_cpp.llama_chat_format import Gemma4ChatHandler
 except Exception:
     Gemma4ChatHandler = None
@@ -149,6 +154,26 @@ def _bsai_reset_llm_state(llm):
         pass
 
 
+def _release_all_http_engines():
+    """停掉所有本地 HTTP LLM 引擎并清 ComfyUI 缓存（委托 strata_manager）。
+
+    独立引擎进程常驻会占显存/内存，拖垮后续视频渲染。异常不抛。
+    """
+    try:
+        import importlib.util as _ilu
+        _p = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          "..", "BSAI-LLM-Strata", "strata_manager.py")
+        if not os.path.exists(_p):
+            return
+        _spec = _ilu.spec_from_file_location("bsai_strata_manager", _p)
+        _m = _ilu.module_from_spec(_spec)
+        _spec.loader.exec_module(_m)
+        if hasattr(_m, "stop_all_running_engines"):
+            _m.stop_all_running_engines(release_cache=True)
+    except Exception as e:
+        print(f"[BSAI H3] release_all_http_engines failed: {type(e).__name__}: {e}")
+
+
 # ============================================================
 # BSAI HTTP LLM backends (Strata / NInfer) — same Llama-mimicking
 # interface used by the local loader, routed to a local engine.
@@ -229,7 +254,17 @@ class _BSAI_H3_HTTPBackend:
             s.close()
 
     def close(self):
-        pass
+        """释放本后端拉起的本地 HTTP 引擎（停进程树 + 端口孤儿兜底 + 清缓存）。"""
+        try:
+            mgr = self._mgr
+            if mgr is not None:
+                try:
+                    mgr.stop()
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        _release_all_http_engines()
 
 
 def _bsai_image_tensor_to_data_uri(image_input):
@@ -688,6 +723,33 @@ def _bsai_is_model_valid(llm):
         return True
     except Exception:
         return False
+
+
+_BSAI_NEXTN_SUPPORT = None
+
+
+def _bsai_build_supports_nextn():
+    """当前 llama-cpp-python 的 llama.dll 是否认识 nextn/MTP（b12977+ 引擎）。
+    认识就别再预剥离 MTP 层，否则会白拷一份几十 GB 的 -noMTP.gguf（Qwen4 尤其明显）。"""
+    global _BSAI_NEXTN_SUPPORT
+    if _BSAI_NEXTN_SUPPORT is not None:
+        return _BSAI_NEXTN_SUPPORT
+    ok = False
+    try:
+        import llama_cpp as _lc
+        pkg = os.path.dirname(_lc.__file__)
+        for dll in (os.path.join(pkg, "lib", "llama.dll"),
+                    os.path.join(os.path.dirname(pkg), "bin", "llama.dll")):
+            if os.path.exists(dll):
+                with open(dll, "rb") as f:
+                    ok = b"nextn" in f.read()
+                break
+    except Exception:
+        ok = False
+    _BSAI_NEXTN_SUPPORT = ok
+    if ok:
+        print("[BSAI H3 ModelLoader] 当前 llama.cpp 引擎支持 nextn/MTP 层，跳过 MTP 预剥离。")
+    return ok
 
 
 def _bsai_check_mtp_layer(model_path):
@@ -1163,7 +1225,7 @@ def _bsai_build_vl_handler(handler_cls, family, mmproj_path, think, use_gpu, ima
     base_kwargs = {"clip_model_path": mmproj_path, "verbose": False, "use_gpu": use_gpu}
 
     family_kwargs = {}
-    if family in ("Qwen3.5-VL", "Qwen3.6-VL", "Qwen3.8-VL", "Gemma4"):
+    if family in ("Qwen3.5-VL", "Qwen3.6-VL", "Qwen3.8-VL", "Qwen4-VL", "Gemma4"):
         family_kwargs["enable_thinking"] = think
     elif family == "Qwen3-VL":
         family_kwargs["force_reasoning"] = think
@@ -1185,11 +1247,60 @@ def _bsai_build_vl_handler(handler_cls, family, mmproj_path, think, use_gpu, ima
         return None
 
 
+if MTMDChatHandler is not None:
+    class _BSAIQwen4MTMDHandler(MTMDChatHandler):
+        """Qwen4（qwen4exp）模板适配层：显式注入 enable_thinking。
+
+        Qwen4 模板在 enable_thinking 未定义时默认 reasoning_effort='high'，
+        不注入的话即使节点里关掉 thinking 也会先生成一大段思考。
+        只对 Qwen4 模板生效，其它模型原样透传。
+        """
+
+        def __init__(self, clip_model_path, verbose=False, use_gpu=False, enable_thinking=False):
+            super().__init__(clip_model_path=clip_model_path, verbose=verbose, use_gpu=use_gpu)
+            self._bsai_enable_thinking = bool(enable_thinking)
+
+        def _get_chat_template(self, llama_model):
+            tpl = super()._get_chat_template(llama_model)
+            if "Qwen4 Jinja chat template" in tpl[:600] and "enable_thinking" in tpl:
+                flag = "true" if self._bsai_enable_thinking else "false"
+                return "{%% set enable_thinking = %s %%}" % flag + tpl
+            return tpl
+else:
+    _BSAIQwen4MTMDHandler = None
+
+
+def _bsai_build_qwen4_handler(mmproj_path, think, use_gpu, image_kwargs):
+    """Qwen4 视觉 handler：有专用 Qwen4ChatHandler 用专用，否则用带模板适配的 MTMD。"""
+    if Qwen4ChatHandler is not None:
+        h = _bsai_build_vl_handler(Qwen4ChatHandler, "Qwen4-VL", mmproj_path, think, use_gpu, image_kwargs)
+        if h is not None:
+            return h
+    if _BSAIQwen4MTMDHandler is None:
+        return None
+    try:
+        return _BSAIQwen4MTMDHandler(clip_model_path=mmproj_path, verbose=False,
+                                     use_gpu=use_gpu, enable_thinking=bool(think))
+    except TypeError:
+        try:
+            return _BSAIQwen4MTMDHandler(mmproj_path, False, use_gpu)
+        except Exception:
+            return None
+    except Exception:
+        return None
+
+
 def _bsai_resolve_chat_handler(family, mmproj_path, think, use_gpu, image_kwargs):
     """专用 VL handler 优先；当前 llama-cpp-python 缺专用 handler 时，降级到通用
     MTMDChatHandler（mtmd 投影器通用方案）；再不行返回 None，由上层退纯文本模式。
     与 BSAI-Qwen-Prompt-Enhancer 的降级链保持一致。"""
     preferred = None
+    if family == "Qwen4-VL":
+        # Qwen4（qwen4exp）视觉：专用 handler 优先，否则走带模板适配的通用 MTMD
+        handler = _bsai_build_qwen4_handler(mmproj_path, think, use_gpu, image_kwargs)
+        if handler is not None:
+            return handler
+        return _bsai_build_vl_handler(MTMDChatHandler, family, mmproj_path, think, use_gpu, image_kwargs)
     if family in ("Qwen3.5-VL", "Qwen3.6-VL", "Qwen3.8-VL"):
         preferred = Qwen35ChatHandler
     elif family == "Qwen3-VL":
@@ -1248,7 +1359,7 @@ class _BSAI_QwenStorage:
         # 但实际张量缺失（trunk-only GGUF）。llama-cpp-python 0.3.36 未包含
         # llama.cpp PR #25024 的修复，导致加载失败。
         # 此处自动检测并生成去 MTP 版本（-noMTP.gguf）。
-        if _bsai_check_mtp_layer(model_path):
+        if _bsai_check_mtp_layer(model_path) and not _bsai_build_supports_nextn():
             no_mtp_path = _bsai_strip_mtp_layer(model_path)
             if no_mtp_path and os.path.exists(no_mtp_path):
                 print(f"[BSAI H3 ModelLoader] 检测到 MTP 层，使用去 MTP 版本: {os.path.basename(no_mtp_path)}")
@@ -1492,7 +1603,7 @@ class BSAI_H3_ModelLoader:
                     "请选择与本地主模型配套的 mmproj，或把 backend 切到对应引擎后端。"
                 )
 
-        if model_family in ("Qwen3-VL", "Qwen3.5-VL", "Qwen3.6-VL", "Qwen3.8-VL", "Gemma4"):
+        if model_family in ("Qwen3-VL", "Qwen3.5-VL", "Qwen3.6-VL", "Qwen3.8-VL", "Qwen4-VL", "Gemma4"):
             if mmproj == "None":
                 print(
                     f"[BSAI H3 ModelLoader] {model_family} loaded without mmproj. "
@@ -1962,6 +2073,7 @@ _BSAI_MODEL_FAMILY = [
     "Qwen3.5-VL",
     "Qwen3.6-VL",
     "Qwen3.8-VL",
+    "Qwen4-VL",
     "Gemma4",
 ]
 
@@ -3377,6 +3489,13 @@ Requires BSAI H3 Model Loader node.
             text, director_style, cinematography_style,
             film_genre, score_style,
         )
+        # HTTP 后端：提示词输出后立即停掉本地引擎，释放显存/内存；
+        # 进程内 GGUF 仍由独立 UnloadModel 节点按需卸载，不在此强行清空。
+        if isinstance(llm, _BSAI_H3_HTTPBackend):
+            try:
+                llm.close()
+            except Exception:
+                pass
         return (text,)
 
 

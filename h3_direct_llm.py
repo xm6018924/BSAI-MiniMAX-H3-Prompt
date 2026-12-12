@@ -137,6 +137,27 @@ def _free_llm_except(keep_path):
         pass
 
 
+def _release_http_engines():
+    """推理结束后停掉所有本地 HTTP LLM 引擎（Strata/Nemotron/NInfer 等）。
+
+    独立引擎进程常驻会占显存/内存，拖垮后续视频渲染。委托
+    strata_manager.stop_all_running_engines 停进程树 + 端口孤儿兜底 +
+    gc / CUDA 缓存回收；异常不抛，避免影响节点返回。
+    """
+    try:
+        import importlib.util as _ilu
+        _p = os.path.join(_THIS_DIR, "..", "BSAI-LLM-Strata", "strata_manager.py")
+        if not os.path.exists(_p):
+            return
+        _spec = _ilu.spec_from_file_location("bsai_strata_manager_for_h3", _p)
+        _m = _ilu.module_from_spec(_spec)
+        _spec.loader.exec_module(_m)
+        if hasattr(_m, "stop_all_running_engines"):
+            _m.stop_all_running_engines(release_cache=True)
+    except Exception as e:
+        print(f"[BSAI H3] release_http_engines failed: {type(e).__name__}: {e}")
+
+
 def _api_config():
     key = os.environ.get("BSAI_H3_LLM_API_KEY", "").strip()
     if not key:
@@ -816,6 +837,8 @@ def merge_customization(prompt, customization):
             _merge_cache.pop(old, None)
         _merge_cache[key] = (result, error)
         _merge_cache_order.append(key)
+    # 融合完成后卸载本地 HTTP 引擎，释放显存/内存。
+    _release_http_engines()
     return result, error
 
 
@@ -824,32 +847,36 @@ def generate_h3_prompt(user_text):
     text = (user_text or "").strip()
     if not text:
         raise ValueError("empty instruction")
-    cfg = _api_config()
-    if cfg:
-        try:
-            return _strip_to_h3(_generate_api(text, cfg, _H3_SYSTEM_PROMPT))
-        except Exception as e:
-            # fall back to local on API failure
+    try:
+        cfg = _api_config()
+        if cfg:
             try:
-                return _strip_to_h3(_generate_local(text, _H3_SYSTEM_PROMPT))
-            except Exception:
-                raise RuntimeError(f"Direct mode API failed ({e}) and local model unavailable.")
-    # BSAI Strata auto (preferred, zero VRAM for ComfyUI since Strata is a sidecar)
-    if _strata_healthy():
-        try:
-            return _strip_to_h3(_generate_strata(text, _H3_SYSTEM_PROMPT))
-        except Exception as e:
-            print(f"[BSAI H3] Strata call failed, falling back to local: {e}")
-    # BSAI Nemotron auto (llama.cpp @8085)
-    if _nemotron_healthy():
-        try:
-            return _strip_to_h3(_generate_nemotron(text, _H3_SYSTEM_PROMPT))
-        except Exception as e:
-            print(f"[BSAI H3] Nemotron call failed, falling back to local: {e}")
-    # BSAI NInfer auto (second preferred: AI蛮子 ninfer engine, dynamic port)
-    if _ninfer_healthy():
-        try:
-            return _strip_to_h3(_generate_ninfer(text, _H3_SYSTEM_PROMPT))
-        except Exception as e:
-            print(f"[BSAI H3] NInfer call failed, falling back to local: {e}")
-    return _strip_to_h3(_generate_local(text, _H3_SYSTEM_PROMPT))
+                return _strip_to_h3(_generate_api(text, cfg, _H3_SYSTEM_PROMPT))
+            except Exception as e:
+                # fall back to local on API failure
+                try:
+                    return _strip_to_h3(_generate_local(text, _H3_SYSTEM_PROMPT))
+                except Exception:
+                    raise RuntimeError(f"Direct mode API failed ({e}) and local model unavailable.")
+        # BSAI Strata auto (preferred, zero VRAM for ComfyUI since Strata is a sidecar)
+        if _strata_healthy():
+            try:
+                return _strip_to_h3(_generate_strata(text, _H3_SYSTEM_PROMPT))
+            except Exception as e:
+                print(f"[BSAI H3] Strata call failed, falling back to local: {e}")
+        # BSAI Nemotron auto (llama.cpp @8085)
+        if _nemotron_healthy():
+            try:
+                return _strip_to_h3(_generate_nemotron(text, _H3_SYSTEM_PROMPT))
+            except Exception as e:
+                print(f"[BSAI H3] Nemotron call failed, falling back to local: {e}")
+        # BSAI NInfer auto (second preferred: AI蛮子 ninfer engine, dynamic port)
+        if _ninfer_healthy():
+            try:
+                return _strip_to_h3(_generate_ninfer(text, _H3_SYSTEM_PROMPT))
+            except Exception as e:
+                print(f"[BSAI H3] NInfer call failed, falling back to local: {e}")
+        return _strip_to_h3(_generate_local(text, _H3_SYSTEM_PROMPT))
+    finally:
+        # 推理结束（成功/失败）后卸载本地 HTTP 引擎，释放显存/内存再交给出图。
+        _release_http_engines()
