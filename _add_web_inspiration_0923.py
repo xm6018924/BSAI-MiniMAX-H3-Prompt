@@ -3,8 +3,9 @@
 4 个视频生成提示词模板（来源：B站 BV1zBhb6ZEvp 展示的两个网站体系 + 真实案例）
 """
 import json, io
+from pathlib import Path
 
-BASE = r"C:\BSAI\ComfyUI-BSAI_pro_v41\ComfyUI\custom_nodes\BSAI-MiniMAX-H3-Prompt"
+BASE = str(Path(__file__).resolve().parent)
 MAIN = BASE + r"\templates\prompt_templates.json"
 WEB = BASE + r"\web\templates_data.json"
 
