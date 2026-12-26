@@ -1203,6 +1203,7 @@ _BSAI_ENGINE_OWNED_DIRS = {
     "nemotron": "BSAI Nemotron HTTP 引擎",
     "ninfer": "BSAI NInfer 引擎（.ninfer 模型）",
     "glimmer": "BSAI Muse-Glimmer HTTP 引擎（strata-glimmer，8089；请用 Strata 管理器切档）",
+    "muse-glimmer-1.5-30b nsfw": "BSAI Muse-Glimmer HTTP 引擎 · NSFW 最开放版（CHiPS-Abliterated，strata-glimmer，8089 与标准档互斥；请用 Strata 管理器切档）",
     "qwen3.8-flash-next": "BSAI Strata HTTP 引擎",
     "florence-2-base": "Florence-2 视觉模型（其他插件）",
     "florence-2-base-promptgen-v2.0": "Florence-2 视觉模型（其他插件）",
