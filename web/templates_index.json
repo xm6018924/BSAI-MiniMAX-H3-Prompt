@@ -2,8 +2,8 @@
  "version": "1.0.0",
  "description": "BSAI MiniMax H3 Prompt Templates - One-click ready-to-use H3 prompt templates",
  "source": "templates_data.json",
- "source_sha256": "fd916b066dfca3e1f82cf389c655dc70e64af7008da22f3310696a105cc2b703",
- "count": 740,
+ "source_sha256": "b992c99fe4e0cc4ac614a434d60de3f663920dc3afffb7a15074abf0eeb7f53b",
+ "count": 750,
  "categories": [
   {
    "id": "i2va",
@@ -1179,6 +1179,22 @@
      "name_en": "Nature & Art Transitions Collection",
      "description": "自然艺术转场模板合集，共5个转场效果",
      "count": 5
+    }
+   ]
+  },
+  {
+   "id": "vfx_official",
+   "name": "官方特效大片 | Official VFX Effects",
+   "name_en": "Official VFX Blockbuster Effects",
+   "description": "源自 MiniMax-H3 官方特效文本嵌入的 10 大大片质感特效：爆炸、花开、子弹时间、暗黑魔法、火焰吐息、四季更替、亲吻环绕、螺旋上升、风暴魔法、楚门的世界。三段式标准 H3 格式，纯文生视频即可出片。",
+   "icon": "💥",
+   "subcategories": [
+    {
+     "id": "official_all",
+     "name": "官方特效合集",
+     "name_en": "Official Effects Collection",
+     "description": "10 个官方特效模板合集，纯文生视频（图1/场景图可选参考）",
+     "count": 10
     }
    ]
   }

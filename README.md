@@ -46,7 +46,11 @@ MIT (see 许可证 section below).
 
 ---
 
-﻿# BSAI-MiniMAX-H3-Prompt
+# BSAI-MiniMAX-H3-Prompt
+
+## 2026-12-26 新增：官方特效大片分类（10 个官方特效模板，750 个模板 / 36 分类） / New: Official VFX Blockbuster Effects category (10 official effect templates, 750 total / 36 categories)
+> 源自 MiniMax-H3 官方特效文本嵌入（B站 BV1YWS3zFEzG），新增顶级分类「官方特效大片 | Official VFX Effects」子类「官方特效合集 | Official Effects Collection」共 **10 个模板**：爆炸 / 花开绽放 / 子弹时间 / 暗黑魔法 / 火焰吐息 / 四季更替 / 亲吻环绕 / 螺旋上升 / 风暴魔法 / 楚门的世界。全部为三段式标准 H3 格式（integrated_multimodal_description + overall_soundscape + non_diegetic_music），纯文生视频即可出片（图1/场景图可选参考），时长 6-8 秒。双文件同步（prompt_templates.json + templates_data.json），分层索引/搜索/分类文件由 tools/split_templates.py 重建；10 张 512×512 预览图（web/previews/vfx_official_*.png）右下角均带百声 AI 圆形 logo，JSON 校验、节点标签解析与预览图字段一致性自检通过。
+> EN: 10 official MiniMax-H3 VFX effects (from Bilibili BV1YWS3zFEzG) in new top-level category "Official VFX Blockbuster Effects" / subcategory "Official Effects Collection": Explosion / Bloom Blossom / Bullet Time / Dark Magic / Flame Breath / Four Seasons / Kiss Orbit / Spiral Ascension / Storm Magic / Truman Show World. All in 3-part standard H3 format (integrated_multimodal_description + overall_soundscape + non_diegetic_music), pure text-to-video (optional Picture 1 / scene reference), 6-8s duration. Both JSON files synced (prompt_templates.json + templates_data.json); lazy-loaded index/search/category layers rebuilt via tools/split_templates.py; the 10 512×512 previews (web/previews/vfx_official_*.png) each carry the Baisheng AI round logo at bottom-right; JSON validation, node label resolution and preview-field consistency checks passed.
 
 ## 2026-09-25 新增：节日祝福贺卡（视频）分类（12 个视频贺卡模板，588 个模板 / 25 分类） / New: Festival Greeting Cards (Video) category (12 video greeting-card templates, 588 total / 25 categories)
 > 全球全网搜索精选 12 个节日视频贺卡模板，新增顶级分类「节日祝福贺卡（视频）| Festival Greeting Cards (Video)」子类「视频贺卡 | Video Greeting Cards」：新年金色烟花粒子 / 春节红色灯笼 / 情人节粒子爱心 / 母亲节花束绽放 / 儿童节3D气球蛋糕 / 中秋玉兔明月 / 国庆红旗礼花 / 万圣节南瓜鬼屋 / 圣诞3D贺卡翻开 / 生日金色粒子蛋糕 / 婚礼戒指光效 / 教师节手绘花束。全部为三段式标准 H3 格式（integrated_multimodal_description + overall_soundscape + non_diegetic_music），时长 5-6 秒，双文件同步（prompt_templates.json + templates_data.json，**588 模板 / 25 分类**），12 张预览图全部带百声 AI 圆形 logo，JSON 校验通过。
