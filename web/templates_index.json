@@ -2,8 +2,8 @@
  "version": "1.0.0",
  "description": "BSAI MiniMax H3 Prompt Templates - One-click ready-to-use H3 prompt templates",
  "source": "templates_data.json",
- "source_sha256": "b992c99fe4e0cc4ac614a434d60de3f663920dc3afffb7a15074abf0eeb7f53b",
- "count": 750,
+ "source_sha256": "a35ce23a33d39c1561be909d49b19d2113683852eff9162ad17b00a4353a7d0a",
+ "count": 814,
  "categories": [
   {
    "id": "i2va",
@@ -1195,6 +1195,63 @@
      "name_en": "Official Effects Collection",
      "description": "10 个官方特效模板合集，纯文生视频（图1/场景图可选参考）",
      "count": 10
+    }
+   ]
+  },
+  {
+   "id": "fight_pack",
+   "name": "BSAI 打斗招式包 | BSAI Fight Moves",
+   "name_en": "BV188mgzJECA V1.5.1 Fight Pack",
+   "description": "源自 B站 BV188mgzJECA《V1.5.1 全能打斗工作台》的 64 条打斗招式：火影忍术、徒手拳腿、摔投缠斗、兵器剑术、法术斗法、群战战场、打斗运镜、命中反馈与环境破坏。对齐 H3 六段式口径，<Subject 1> 进攻方 / <Subject 2> 防守方。",
+   "icon": "🥋",
+   "subcategories": [
+    {
+     "id": "ninja",
+     "name": "火影忍术",
+     "name_en": "Ninja Arts Pack",
+     "count": 11
+    },
+    {
+     "id": "strikes",
+     "name": "徒手拳腿",
+     "name_en": "Strikes & Kicks",
+     "count": 12
+    },
+    {
+     "id": "grapple",
+     "name": "摔投缠斗",
+     "name_en": "Grapple & Takedown",
+     "count": 6
+    },
+    {
+     "id": "weapon",
+     "name": "兵器剑术",
+     "name_en": "Weapons & Swordplay",
+     "count": 7
+    },
+    {
+     "id": "spell",
+     "name": "法术斗法",
+     "name_en": "Spell & Energy Duel",
+     "count": 11
+    },
+    {
+     "id": "battlefield",
+     "name": "群战战场",
+     "name_en": "Battlefield & Group Combat",
+     "count": 6
+    },
+    {
+     "id": "fight_camera",
+     "name": "打斗运镜",
+     "name_en": "Fight Camera & Cutting",
+     "count": 7
+    },
+    {
+     "id": "fx_hit",
+     "name": "命中反馈与破坏",
+     "name_en": "Hit Feedback & Destruction",
+     "count": 4
     }
    ]
   }
